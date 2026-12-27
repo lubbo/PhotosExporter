@@ -55,6 +55,8 @@ class IncrementalPhotosExporter : PhotosExporter {
                 candidatesToLinkTo = try candidatesToLinkTo + flatFolderIfExists("\(inProgressPath)/\(originalsRelativePath)/\(flatRelativePath)")
             }
             
+            logger.info("baseExportPath  \(candidatesToLinkTo)")
+            
             try exportFolderFlat(
                 photosMetadata: photosMetadata,
                 flatPath: "\(inProgressPath)/\(currentRelativePath)/\(flatRelativePath)",

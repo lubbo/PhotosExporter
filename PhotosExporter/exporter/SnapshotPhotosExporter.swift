@@ -81,7 +81,7 @@ class SnapshotPhotosExporter : PhotosExporter {
 
     override func copyOrLinkFileInPhotosLibrary(sourceUrl: URL, targetUrl: URL) throws {
         if try filesAreOnSameDevice(path1: sourceUrl.path, path2: targetUrl.deletingLastPathComponent().path) {
-            logger.debug("link image: \(sourceUrl) to \(targetUrl.lastPathComponent)")
+            logger.info("link image: \(sourceUrl) to \(targetUrl.lastPathComponent)")
             do {
                 stopWatchLinkFile.start()
                 try fileManager.linkItem(at: sourceUrl, to: targetUrl)

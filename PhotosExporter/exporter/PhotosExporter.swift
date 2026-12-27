@@ -22,6 +22,7 @@ class Statistics {
     
     private var _countCopiedFiles: UInt64 = 0
     private var _countLinkedFiles: UInt64 = 0
+    private var _countConvertedFiles: UInt64 = 0
 
     var countCopiedFiles: UInt64 {
         get {
@@ -46,8 +47,20 @@ class Statistics {
         }
     }
     
+    var countConvertedFiles: UInt64 {
+        get {
+            return _countConvertedFiles
+        }
+        set(newValue) {
+            _countConvertedFiles = newValue
+            if _countConvertedFiles % 1000 == 0 {
+                print()
+            }
+        }
+    }
+    
     func print() {
-        logger.info("Statistics: copied files: \(countCopiedFiles); linked files: \(countLinkedFiles)")
+        logger.info("Statistics: copied files: \(countCopiedFiles); linked files: \(countLinkedFiles); converted files: \(countConvertedFiles)")
     }
 }
 
@@ -197,6 +210,40 @@ class PhotosExporter {
                 }
             }
             try fileManager.createDirectory(atPath: inProgressPath, withIntermediateDirectories: true)
+            
+            if let baseExportPath = baseExportPath {
+                let baseDerivedFlatPath = "\(baseExportPath)/\(derivedRelativePath)/\(flatRelativePath)"
+                if fileManager.fileExists(atPath: baseDerivedFlatPath) {
+                    let derivedInProgressPath = "\(inProgressPath)/\(derivedRelativePath)"
+                    let derivedInProgressFlatPath = "\(derivedInProgressPath)/\(flatRelativePath)"
+                    logger.info("Link derived flat: \(baseDerivedFlatPath) to: \(derivedInProgressFlatPath)")
+                    
+                    try fileManager.createDirectory(atPath: derivedInProgressPath, withIntermediateDirectories: true)
+                    try fileManager.linkItem(atPath: baseDerivedFlatPath, toPath: derivedInProgressFlatPath)
+                }
+                
+                let baseCurrentFlatPath = "\(baseExportPath)/\(currentRelativePath)/\(flatRelativePath)"
+                if fileManager.fileExists(atPath: baseCurrentFlatPath) {
+                    let currentInProgressPath = "\(inProgressPath)/\(currentRelativePath)"
+                    let currentInProgressFlatPath = "\(currentInProgressPath)/\(flatRelativePath)"
+                    logger.info("Link current flat: \(baseCurrentFlatPath) to: \(currentInProgressFlatPath)")
+                    
+                    try fileManager.createDirectory(atPath: currentInProgressPath, withIntermediateDirectories: true)
+                    try fileManager.linkItem(atPath: baseCurrentFlatPath, toPath: currentInProgressFlatPath)
+                }
+                
+                let baseOriginalsFlatPath = "\(baseExportPath)/\(originalsRelativePath)/\(flatRelativePath)"
+                if fileManager.fileExists(atPath: baseOriginalsFlatPath) {
+                    let originalsInProgressPath = "\(inProgressPath)/\(currentRelativePath)"
+                    let originalsInProgressFlatPath = "\(originalsInProgressPath)/\(flatRelativePath)"
+                    logger.info("Link originals flat: \(baseOriginalsFlatPath) to: \(originalsInProgressFlatPath)")
+                    
+                    try fileManager.createDirectory(atPath: originalsInProgressPath, withIntermediateDirectories: true)
+                    try fileManager.linkItem(atPath: baseOriginalsFlatPath, toPath: originalsInProgressFlatPath)
+                }
+                
+            }
+           
         } catch {
             logger.error("Error recreating folder \(inProgressPath)")
             throw error
@@ -249,7 +296,7 @@ class PhotosExporter {
                 if (candidateToLinkToFileSize == sourceFileSize) {
                     return candidateToLinkToUrl
                 } else {
-                    logger.debug("file size comparing to latest different => copy")
+                    logger.info("file size comparing to latest different => copy")
                 }
             }
         }
@@ -478,13 +525,13 @@ class PhotosExporter {
                     let context = CIContext()
                     let data = context.jpegRepresentation(of: image, colorSpace: CGColorSpaceCreateDeviceRGB(), options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption:0.8])
                     var targetJPEGUrl = URL.init(fileURLWithPath: "\(targetPath)/\(fotoName).jpg")
-                    logger.debug("Convert HEIC foto: \(fotoName) to \(targetJPEGUrl)")
+                    logger.info("Convert HEIC foto: \(fotoName) to \(targetJPEGUrl)")
                     var i = 1
                     while fileManager.fileExists(atPath: targetJPEGUrl.path) {
-                        targetJPEGUrl = URL(fileURLWithPath: "\(targetJPEGUrl)/\(fotoName) (\(i)).jpg")
+                        targetJPEGUrl = URL(fileURLWithPath: "\(targetPath)/\(fotoName) (\(i)).jpg")
                         i += 1
                     }
-                    logger.debug("convert jpg image: \(targetJPEGUrl.lastPathComponent)")
+                    logger.info("convert jpg image: \(targetJPEGUrl.lastPathComponent)")
                     do {
                         try data?.write(to: targetJPEGUrl)
                     } catch {
@@ -498,6 +545,7 @@ class PhotosExporter {
                     } catch {
                         logger.error("\(String(describing: index)): Unable to set creationDate to jpg : \(fotoName) to \(targetJPEGUrl). Error: \(error)")
                     }
+                    statistics.countConvertedFiles += 1
                 }
             }
             
