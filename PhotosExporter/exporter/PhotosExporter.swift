@@ -196,9 +196,10 @@ class PhotosExporter {
         do {
             if fileManager.fileExists(atPath: inProgressPath) {
                 logger.info("Delete folder: \(inProgressPath)")
-                for (retryCounter, _) in [0...2].enumerated() {
+                for retryCounter in 0...2 {
                     do {
                         try fileManager.removeItem(atPath: inProgressPath)
+                        break
                     } catch let error as NSError {
                         if retryCounter == 2 {
                             logger.error("Unable to remove directory \(inProgressPath): \(error) => abort")
@@ -210,40 +211,7 @@ class PhotosExporter {
                 }
             }
             try fileManager.createDirectory(atPath: inProgressPath, withIntermediateDirectories: true)
-            
-            if let baseExportPath = baseExportPath {
-                let baseDerivedFlatPath = "\(baseExportPath)/\(derivedRelativePath)/\(flatRelativePath)"
-                if fileManager.fileExists(atPath: baseDerivedFlatPath) {
-                    let derivedInProgressPath = "\(inProgressPath)/\(derivedRelativePath)"
-                    let derivedInProgressFlatPath = "\(derivedInProgressPath)/\(flatRelativePath)"
-                    logger.info("Link derived flat: \(baseDerivedFlatPath) to: \(derivedInProgressFlatPath)")
-                    
-                    try fileManager.createDirectory(atPath: derivedInProgressPath, withIntermediateDirectories: true)
-                    try fileManager.linkItem(atPath: baseDerivedFlatPath, toPath: derivedInProgressFlatPath)
-                }
-                
-                let baseCurrentFlatPath = "\(baseExportPath)/\(currentRelativePath)/\(flatRelativePath)"
-                if fileManager.fileExists(atPath: baseCurrentFlatPath) {
-                    let currentInProgressPath = "\(inProgressPath)/\(currentRelativePath)"
-                    let currentInProgressFlatPath = "\(currentInProgressPath)/\(flatRelativePath)"
-                    logger.info("Link current flat: \(baseCurrentFlatPath) to: \(currentInProgressFlatPath)")
-                    
-                    try fileManager.createDirectory(atPath: currentInProgressPath, withIntermediateDirectories: true)
-                    try fileManager.linkItem(atPath: baseCurrentFlatPath, toPath: currentInProgressFlatPath)
-                }
-                
-                let baseOriginalsFlatPath = "\(baseExportPath)/\(originalsRelativePath)/\(flatRelativePath)"
-                if fileManager.fileExists(atPath: baseOriginalsFlatPath) {
-                    let originalsInProgressPath = "\(inProgressPath)/\(currentRelativePath)"
-                    let originalsInProgressFlatPath = "\(originalsInProgressPath)/\(flatRelativePath)"
-                    logger.info("Link originals flat: \(baseOriginalsFlatPath) to: \(originalsInProgressFlatPath)")
-                    
-                    try fileManager.createDirectory(atPath: originalsInProgressPath, withIntermediateDirectories: true)
-                    try fileManager.linkItem(atPath: baseOriginalsFlatPath, toPath: originalsInProgressFlatPath)
-                }
-                
-            }
-           
+
         } catch {
             logger.error("Error recreating folder \(inProgressPath)")
             throw error
@@ -370,7 +338,7 @@ class PhotosExporter {
                 let linkToUrl = try getLinkToUrl(candidatesToLinkTo: candidatesToLinkTo, mediaObject: mediaObject, sourceUrl: sourceUrl)
                 
                 if let linkToUrl = linkToUrl {
-                    logger.debug("\(index): link unchanged image: \(sourceUrl); link to: \(linkToUrl)")
+                    logger.debug("link unchanged image: \(sourceUrl); link to: \(linkToUrl)")
                     do {
                         stopWatchFileManagerLinkItem.start()
                         try fileManager.linkItem(at: linkToUrl, to: targetUrl)
@@ -378,7 +346,7 @@ class PhotosExporter {
                         stopWatchFileManagerLinkItem.stop()
                     }
                     catch let error as NSError {
-                        logger.error("\(index): Unable to link file: \(error)")
+                        logger.error("Unable to link file: \(error)")
                         throw error
                     }
                 } else {
@@ -391,7 +359,7 @@ class PhotosExporter {
                         try fileManager.setAttributes(attributes, ofItemAtPath: targetUrl.path)
                     }
                     catch let error as NSError {
-                        logger.error("\(index): Unable to set attributes on file: \(error)")
+                        logger.error("Unable to set attributes on file: \(error)")
                         throw error
                     }
                     stopWatchFileManagerSetAttributes.stop()
@@ -430,7 +398,7 @@ class PhotosExporter {
             stopWatchCopyOrLinkFileInPhotosLibrary.stop()
         }
         catch let error as NSError {
-            logger.error("\(String(describing: index)): Unable to copy file: \(error)")
+            logger.error("Unable to copy file: \(error)")
             throw error
         }
     }
@@ -513,7 +481,7 @@ class PhotosExporter {
             do {
                 try fileManager.linkItem(at: linkTargetUrl, to: targetUrl)
             } catch let error as NSError {
-                logger.error("\(String(describing: index)): Unable to link file: \(error)")
+                logger.error("Unable to link file: \(error)")
                 throw error
             }
             statistics.countLinkedFiles += 1
@@ -535,7 +503,7 @@ class PhotosExporter {
                     do {
                         try data?.write(to: targetJPEGUrl)
                     } catch {
-                        logger.error("\(String(describing: index)): Unable to convert heic to jpg : \(fotoName) to \(targetJPEGUrl). Error: \(error)")
+                        logger.error("Unable to convert heic to jpg : \(fotoName) to \(targetJPEGUrl). Error: \(error)")
                     }
                     
                     do {
@@ -543,7 +511,7 @@ class PhotosExporter {
                             try fileManager.setAttributes([FileAttributeKey.creationDate:creationDate], ofItemAtPath: targetJPEGUrl.path)
                         }
                     } catch {
-                        logger.error("\(String(describing: index)): Unable to set creationDate to jpg : \(fotoName) to \(targetJPEGUrl). Error: \(error)")
+                        logger.error("Unable to set creationDate to jpg : \(fotoName) to \(targetJPEGUrl). Error: \(error)")
                     }
                     statistics.countConvertedFiles += 1
                 }
@@ -569,12 +537,12 @@ class PhotosExporter {
         if let name = mediaObject.title {
             fotoName = name
         } else if (exportNoDate) {
-            fotoName = mediaObject.originalFilename!
+            fotoName = mediaObject.originalFilename ?? sourceUrl.lastPathComponent
             //fotoName = sourceUrl.lastPathComponent
         }
         
         // remove file extension
-        let extensions: Set = [sourceUrl.pathExtension, mediaObject.originalUrl!.pathExtension, "jpg", "jpeg", "cr2", "png", "tif", "tiff", "heic", "mov"]
+        let extensions: Set = [sourceUrl.pathExtension, mediaObject.originalUrl?.pathExtension ?? "", "jpg", "jpeg", "cr2", "png", "tif", "tiff", "heic", "mov"]
         for ext in extensions {
             if fotoName.lowercased().hasSuffix("." + ext.lowercased()) {
                 fotoName = String(fotoName.prefix(upTo: fotoName.index(fotoName.endIndex, offsetBy: -ext.count-1)))
@@ -588,10 +556,7 @@ class PhotosExporter {
         
         fotoName = escapeFileName(fotoName)
 
-        if !exportNoDate {
-            
-            // get date of foto
-            let fotoDate = mediaObject.creationDate!
+        if !exportNoDate, let fotoDate = mediaObject.creationDate {
             
             let dateFormatter1 = DateFormatter()
             dateFormatter1.dateFormat = "yyyy-MM-dd_HH-mm-ss"

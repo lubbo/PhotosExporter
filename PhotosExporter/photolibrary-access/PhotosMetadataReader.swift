@@ -129,7 +129,7 @@ class PhotosMetadataReader {
 
         let fetchResult: PHFetchResult<PHAsset> = PHAsset.fetchAssets(with:fetchOptions())
 
-        for i in 0...fetchResult.count-1 {
+        for i in 0..<fetchResult.count {
             let asset = fetchResult.object(at: i)
                 
             let mediaObject = MediaObject()
@@ -205,7 +205,7 @@ class PhotosMetadataReader {
     
     func readCollection(fetchResult: PHFetchResult<PHCollection>, targetCollection: PhotoCollection, allMediaObjects: [String:MediaObject], dispatchGroup: DispatchGroup) throws {
         if fetchResult.count > 0 {
-            for i in 0...fetchResult.count-1 {
+            for i in 0..<fetchResult.count {
                 if let result = fetchResult.object(at: i) as? PHCollectionList {
                     let collection = PhotoCollection();
                     collection.localIdentifier = result.localIdentifier
@@ -232,7 +232,7 @@ class PhotosMetadataReader {
     
     func readCollection(fetchResult: PHFetchResult<PHAsset>, targetCollection: PhotoCollection, allMediaObjects: [String:MediaObject], dispatchGroup: DispatchGroup) throws {
         if fetchResult.count > 0 {
-            for i in 0...fetchResult.count-1 {
+            for i in 0..<fetchResult.count {
                 let asset = fetchResult.object(at: i)
 
                 let zuuid = PhotoObject.zuuid(localIdentifier: asset.localIdentifier)
@@ -247,7 +247,10 @@ class PhotosMetadataReader {
     
     // workaround to get the derived URL (didn't find any API for this)
     func getDerivedUrl(photosLibraryPath: String, mediaObject: MediaObject) -> URL? {
-        let originalPathComponents = mediaObject.originalUrl!.pathComponents
+        guard let originalUrl = mediaObject.originalUrl else {
+            return nil
+        }
+        let originalPathComponents = originalUrl.pathComponents
         if originalPathComponents.count < 2 {
             return nil
         }
@@ -261,28 +264,24 @@ class PhotosMetadataReader {
     }
     
     func getStringProperty(object: AnyObject, propertyName: String) -> String {
-        //let description: String = String(describing: [object.debugDescription])
-        let description = object.debugDescription!
-        let properties = String(description[description.index(description.firstIndex(of: "{")!, offsetBy: 1)..<description.lastIndex(of: "}")!])
-        //logger.info("description: \(description)")
-        //logger.info("properties: \(properties)")
-        
-        let splittedProperties = properties.split(separator: "\n")
-        //logger.info("splittedProperties: \(splittedProperties)")
-        for propertyStr in splittedProperties {
+        guard let description = object.debugDescription,
+              let open = description.firstIndex(of: "{"),
+              let close = description.lastIndex(of: "}"),
+              open < close else {
+            return ""
+        }
+        let properties = description[description.index(after: open)..<close]
+
+        for propertyStr in properties.split(separator: "\n") {
             let propertyStr = propertyStr.trimmingCharacters(in: CharacterSet.whitespaces)
-            //logger.info("propertyStr: \(propertyStr)")
-            let propName = String(propertyStr[..<propertyStr.firstIndex(of: ":")!])
-            //logger.info("propName: \(propName)")
-            
-            if propName == propertyName {
-                let propValue = String(propertyStr[propertyStr.index(propertyStr.firstIndex(of: ":")!, offsetBy: 1)...]).trimmingCharacters(in: CharacterSet.whitespaces)
-                //logger.info("propValue: \(propValue)")
-                return propValue
+            guard let colon = propertyStr.firstIndex(of: ":") else {
+                continue
+            }
+            if propertyStr[..<colon] == propertyName {
+                return propertyStr[propertyStr.index(after: colon)...].trimmingCharacters(in: CharacterSet.whitespaces)
             }
         }
-        
-        
+
         return ""
     }
     

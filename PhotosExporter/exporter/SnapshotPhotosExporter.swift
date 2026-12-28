@@ -89,7 +89,7 @@ class SnapshotPhotosExporter : PhotosExporter {
                 statistics.countLinkedFiles += 1
             }
             catch let error as NSError {
-                logger.error("\(String(describing: index)): Unable to link file: \(error)")
+                logger.error("Unable to link file: \(error)")
                 throw error
             }
         } else {
@@ -140,9 +140,10 @@ class SnapshotPhotosExporter : PhotosExporter {
         do {
             if fileManager.fileExists(atPath: path) {
                 logger.info("Delete folder: \(path)")
-                for (retryCounter, _) in [0...2].enumerated() {
+                for retryCounter in 0...2 {
                     do {
                         try fileManager.removeItem(atPath: path)
+                        break
                     } catch {
                         if retryCounter == 2 {
                             throw error

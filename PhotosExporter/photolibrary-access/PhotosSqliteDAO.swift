@@ -26,7 +26,7 @@ class PhotosSqliteDAO {
     
     func openDatabase(path: String) throws {
       var db: OpaquePointer? = nil
-      if sqlite3_open(path, &db) == SQLITE_OK {
+      if sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK {
         
         dbPointer = db
 
@@ -159,7 +159,8 @@ class PhotosSqliteDAO {
     func prepareStatement(sql: String) throws -> OpaquePointer? {
       var statement: OpaquePointer? = nil
       guard sqlite3_prepare_v2(dbPointer, sql, -1, &statement, nil) == SQLITE_OK else {
-        throw SQLiteError.Prepare(message: "Could not prepare statement")
+        let message = dbPointer.flatMap { sqlite3_errmsg($0) }.map { String(cString: $0) } ?? "unknown error"
+        throw SQLiteError.Prepare(message: "Could not prepare statement: \(message)")
       }
 
       return statement
