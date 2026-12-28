@@ -8,43 +8,60 @@
 
 import Cocoa
 import Photos
+import PhotosExporterCore
 
 @NSApplicationMain
 class AppDelegate: NSObject, NSApplicationDelegate {
-    
     private let logger = Logger(loggerName: "AppDelegate", logLevel: .info)
 
     @IBOutlet weak var statusMenuController: StatusMenuController!
-    
+
+    /// `-legacyExporter YES` runs the pre-refactor exporter (baseline for the real-library comparison).
+    private var useLegacyExporter: Bool {
+        UserDefaults.standard.bool(forKey: "legacyExporter")
+    }
+
     func applicationDidFinishLaunching(_ aNotification: Notification) {
-        var preferences: Preferences
+        PHPhotoLibrary.requestAuthorization(for: .readWrite) { status in
+            guard status == .authorized else {
+                self.logger.error("Not authorized to access the photo library. Abort.")
+                exit(2)
+            }
+            if self.useLegacyExporter {
+                self.runLegacyExporter()
+            } else {
+                Task { await self.runExporter() }
+            }
+        }
+    }
+
+    private func runExporter() async {
+        do {
+            let config = try Config.load()
+            let failures = try await ExportRunner().run(
+                config: config, reader: PhotoKitReader(), libraryPath: try PhotoKitReader.systemLibraryPath())
+            exit(failures.isEmpty ? 0 : 1)
+        } catch {
+            logger.error("Export aborted: \(error)")
+            exit(1)
+        }
+    }
+
+    private func runLegacyExporter() {
+        logger.info("Running the legacy exporter")
+        let preferences: Preferences
         do {
             preferences = try PreferencesReader.readPreferencesFile()
         } catch {
-            print("Error reading preferences: \(error)")
-            return;
+            logger.error("Error reading preferences: \(error)")
+            exit(1)
         }
-        logger.info("Read preferences file; content:\n\(preferences.toYaml())")
-
-        PHPhotoLibrary.requestAuthorization({(status: PHAuthorizationStatus) in
-            if (status != PHAuthorizationStatus.authorized) {
-                self.logger.warn("Not authorized to access the photo library. Abort.")
-                return;
-            }
-            
-            self.executeAllPlans(preferences: preferences)
-            
-//            self.statusMenuController.updateMenu(preferences: preferences)
-            
-            //PreferencesReader.writePreferencesFile(preferences: preferences)
-
-
-            DispatchQueue.main.sync {
-                NSApp.terminate(self)
-            }
-        });
+        executeAllPlans(preferences: preferences)
+        DispatchQueue.main.sync {
+            NSApp.terminate(self)
+        }
     }
-    
+
     func executeAllPlans(preferences: Preferences) {
         
         let photosMetadataReader = PhotosMetadataReader()
