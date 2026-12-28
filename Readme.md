@@ -19,10 +19,10 @@ Using Time Machine to backup my photos is what I've done for many years till I l
 * provide two export modes: 1. Time Machine like backup, 2. snapshot export with no extra disk usage if export is on same file system
 
 There are two possible general use cases:
-* **SnapshotPhotosExporter**: export all your photos, e.g. to share them with other programs or devices like your TV or other non-Apple devices, share them in the cloud etc.; if the export folder is on the same file system as the Photos Library, there is no extra disk usage
-* **IncrementalPhotosExporter**: backup all your photos while keeping the previous backups, like with Time Machine (I would suggest to add a cron job to trigger it daily or weekly)
+* **Snapshot export** (`SnapshotFileSystemExport`): export all your photos, e.g. to share them with other programs or devices like your TV or other non-Apple devices, share them in the cloud etc.; if the export folder is on the same file system as the Photos Library, there is no extra disk usage
+* **Incremental export** (`IncrementalFileSystemExport`): backup all your photos while keeping the previous backups, like with Time Machine (I would suggest to add a cron job to trigger it daily or weekly)
 
-You also can combine both: export to local disk using SnapshotPhotosExporter. Make a backup using Time Machine to an external disk. Then use the IncrementalPhotosExporter to export the photos to the same external disk while using hard links to the already exported photos in the Time Machine backup instead of copying all photos again (see parameter baseExportPath for more details). 
+You also can combine both: export to local disk using a snapshot export. Make a backup using Time Machine to an external disk. Then use an incremental export to export the photos to the same external disk while using hard links to the already exported photos in the Time Machine backup instead of copying all photos again (see parameter baseExportPath for more details). 
 
 I believe some other people who think backups are very important could make use of it as well, so I've decided to make the code open source. Any feedback is appreciated, especially pull requests with improvements.
 
@@ -42,7 +42,7 @@ Starting with macOS Catalina the MediaLibrary Framework had a bug which causes k
 
 # Usage
 
-Currently the program doesn't have any arguments and no user interface (I've started to work on it, but it's far from being usable).
+The program has no arguments and no user interface: it reads its configuration, runs every enabled plan and quits. The exit status is 0 when all plans succeeded, 1 when a plan failed or the configuration is invalid, 2 without access to the Photos library. Logs go to standard output and to the unified log (subsystem `de.bentele.PhotosExporter`).
 
 To use it:
 * create a YAML file ~/Library/Application Support/PhotosExporter/PhotosExporter.yaml and edit the content, e.g.:
@@ -62,15 +62,22 @@ plans:
     exportOriginals: true
 ```
 For settings attributes see the description below.
-* checkout the github project, open it in Xcode. Then build and run the application.
+* checkout the github project, open it in Xcode. Then build and run the application. On the first run macOS asks for access to Photos.
+* to keep the log of a run: `open -W --stdout ~/PhotosExporter.log -a <path>/PhotosExporter.app`
 
 Normally, the exporter adds the timestamp of a photo to the exported photo's filename. Use the keyword "export-no-date" in Photos to omit the timestamp in the filename.
 
 If you move the exported folder, be sure to recreate the `Latest` link, because it would be broken after moving the folders.
 
+HEIC photos can additionally be exported as JPEG (`convertHeic2Jpg`). Each photo is converted once into a `.converted` folder and hard-linked into the albums; incremental exports reuse the JPEG of `Latest` when the photo hasn't changed.
+
+If Photos lists an edited version of an asset but the file isn't on disk, the original is exported as current version and a warning names the asset.
+
+Any failing file operation stops the plan: the `InProgress` folder stays, `Latest` and `Snapshot` are left untouched, and the error names the file. Before writing, the exporter checks that the target folder exists and is writable, that it supports hard links, that `baseExportPath` exists on the same volume, and that there is enough free space.
+
 ## Settings of the exporter
 
-All settings can be applied both to the SnapshotPhotosExporter and to IncrementalPhotosExporter.
+All settings can be applied to both export types, except where noted.
 
 * plans: each plan is a configuration to export your photos. You can add one or multiple plans to export
 * type: either `SnapshotFileSystemExport` or `IncrementalFileSystemExport`
@@ -81,13 +88,14 @@ All settings can be applied both to the SnapshotPhotosExporter and to Incrementa
 * exportOriginals: set to false if original photos should not be exported (default: true); original photos are the photos which are not edited
 * exportCurrent: set to false if current photos should not be exported (default: true); current photo is either the original photo (e.g. in RAW format) if the photo isn't modified by the user, or the modified photo in jpeg format
 * exportDerived: set to false if derived photos should not be exported (default: true); derived photos are the renderings (jpeg photos) which may contain user modifications
+* convertHeic2Jpg: set to true to also export HEIC photos as JPEG (default: false)
 * targetFolder: the folder the photos should be exported to
-* baseExportPath (only IncrementalPhotosExporter, optional parameter): the path to an already existing export folder on the same device; example: export all photos using SnapshotPhotosExporter to your local disk or SSD; create a backup using Time Machine; additionally export the photos using IncrementalPhotosExporter to the same device as your Time Machine backup. Then you would set the baseExportPath to the export folder within your Time Machine backup, to link the exported photos with the photos of your Time Machine backup to save disk space.
-* deleteFlatPath: true if the .flat folders should be deleted after the export (default:true; disable deleting if you want to use the export folder as base for an incremental export, see parameter baseExportPath)
+* baseExportPath (optional): the path to an already existing export folder on the same device; example: export all photos using a snapshot export to your local disk or SSD; create a backup using Time Machine; additionally export the photos using an incremental export to the same device as your Time Machine backup. Then you would set the baseExportPath to the export folder within your Time Machine backup, to link the exported photos with the photos of your Time Machine backup to save disk space.
+* deleteFlatPath (only SnapshotFileSystemExport): true if the .flat and .converted folders should be deleted after the export (default:true; disable deleting if you want to use the export folder as base for an incremental export, see parameter baseExportPath)
 
 # Supported platforms
 
-* macOS 11 "Big Sur" (tested by the maintainer)
+* macOS 14 "Sonoma" or later (tested on macOS 26)
 
 # Limitations
 
@@ -97,13 +105,16 @@ All settings can be applied both to the SnapshotPhotosExporter and to Incrementa
 
 # Implementation
 
-The program starts with reading all metadata of the [System Photos Library](https://support.apple.com/en-us/HT204414). This is implemented in [PhotosMetadataReader.swift](PhotosExporter/photolibrary-access/PhotosMetadataReader.swift) using [PhotoKit](https://developer.apple.com/documentation/photokit) and SQL.
+The app ([AppDelegate.swift](PhotosExporter/AppDelegate.swift)) is a thin shell around the Swift package [PhotosExporterCore](PhotosExporterCore), which holds all logic and its tests (`cd PhotosExporterCore && swift test`):
 
-The rest is implemented in [PhotosExporter.swift](PhotosExporter/exporter/PhotosExporter.swift) and inherited classes [SnapshotPhotosExporter.swift](PhotosExporter/exporter/SnapshotPhotosExporter.swift) and [IncrementalPhotosExporter.swift](PhotosExporter/exporter/IncrementalPhotosExporter.swift).
+* `Library/`: reads assets and albums of the [System Photos Library](https://support.apple.com/en-us/HT204414) with [PhotoKit](https://developer.apple.com/documentation/photokit), keywords and titles from `Photos.sqlite` (opened read-only; table and column names are looked up in `Z_PRIMARYKEY`, so they survive schema changes of new Photos versions).
+* `Plan/`: `ExportPlanner` computes every folder, copy, hard link, conversion, tag and date of an export in memory, without touching the disk. Earlier exports are indexed once, so "is this file unchanged?" is a lookup.
+* `Execute/`: `ExportExecutor` runs the plan in phases (folders, copies one at a time for spinning disks, links, conversions, tags and dates); `IncrementalMode` and `SnapshotMode` publish the finished export.
+* `Config/`: reads `PhotosExporter.yaml`.
 
-The two implementations are different:
-* [IncrementalPhotosExporter.swift](PhotosExporter/exporter/IncrementalPhotosExporter.swift): After loading the metadata, a folder `InProgress` is created. This is a temporary folder where the program copies all exported folders and files to; . After the export of all files has been succeeded, the folder is renamed to the current date formatted with the date pattern `yyyy-MM-dd HH-mm-ss`. Also a symbolic link (alias) to this folder named `Latest` is created to know which files to link on the next export. If an error occurs during the backup, the `InProgress` folder will be left, until the next run of the program finally deletes it.
-* [SnapshotPhotosExporter.swift](PhotosExporter/exporter/SnapshotPhotosExporter.swift): it uses an `InProgress` folder, too. If the files of the Photos Library and the target folder are on the same file system, the files are not copied to the `InProgress` folder. Instead, hard links are created, to minimize disk usage. After the export of all files has been succeeded, the folder is renamed to `Snapshot`, while the old `Snapshot` folder is removed before.
+The two modes are different:
+* Incremental: a folder `InProgress` is created; the program copies all exported folders and files there. After the export of all files has succeeded, the folder is renamed to the current date formatted with the date pattern `yyyy-MM-dd HH-mm-ss`. Also a symbolic link (alias) to this folder named `Latest` is created to know which files to link on the next export. If an error occurs during the backup, the `InProgress` folder is left, until the next run of the program deletes it.
+* Snapshot: it uses an `InProgress` folder, too. If the files of the Photos Library and the target folder are on the same file system, the files are not copied to the `InProgress` folder. Instead, hard links are created, to minimize disk usage. After the export of all files has succeeded, the folder is renamed to `Snapshot`, while the old `Snapshot` folder is removed before.
 
 The main part - exporting the albums and photos - is done in two phases: the first phase is to export all original and modified photos to a folder named `.flat`. The second phase creates all sub-folders based on the folders and albums in the Photos Library.
 
@@ -112,5 +123,5 @@ This screenshot should give an idea about the generated folder structure:
 
 While exporting media files to the `.flat` folder, the program checks if a file has been changed since the last export, and uses a hard link in case the file hasn't been changed. This is done by comparing the media file in the Photos Library with the corresponding file in the `Latest` folder. While a comparison by something like a MD5 or SHA checksum would be the preferred way to check if the file content has been changed, I've decided to implement a simple comparison based on the file size for performance reasons.
 
-As you can see, the SnapshotPhotosExporter is highly optimized to always keep the export directory on the same file system. If you backup your disk with Time Machine, no extra disk space is required because of the hard links. If photos are modified within the Photos app (or Photos recalculates the photos e.g. because of changed algorithms), the photos in the export directory may also be changed. For using the photos with other devices or programs, this behavior will be what you need. For backups on external drives it wouldn't be sufficient - therefore the IncrementalPhotosExporter was designed.
+As you can see, the snapshot mode is highly optimized to always keep the export directory on the same file system. If you backup your disk with Time Machine, no extra disk space is required because of the hard links. If photos are modified within the Photos app (or Photos recalculates the photos e.g. because of changed algorithms), the photos in the export directory may also be changed. For using the photos with other devices or programs, this behavior will be what you need. For backups on external drives it wouldn't be sufficient - therefore the incremental mode was designed.
 

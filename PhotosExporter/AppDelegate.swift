@@ -10,89 +10,40 @@ import Cocoa
 import Photos
 import PhotosExporterCore
 
-@NSApplicationMain
-class AppDelegate: NSObject, NSApplicationDelegate {
-    private let logger = Logger(loggerName: "AppDelegate", logLevel: .info)
+/// Headless app (LSUIElement): asks for Photos access, runs every enabled plan, quits.
+/// Exit status: 0 all plans succeeded, 1 a plan failed or the configuration is invalid, 2 no Photos access.
+@main
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let log = Log("App")
 
-    @IBOutlet weak var statusMenuController: StatusMenuController!
-
-    /// `-legacyExporter YES` runs the pre-refactor exporter (baseline for the real-library comparison).
-    private var useLegacyExporter: Bool {
-        UserDefaults.standard.bool(forKey: "legacyExporter")
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.run()
     }
 
-    func applicationDidFinishLaunching(_ aNotification: Notification) {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let log = self.log
         PHPhotoLibrary.requestAuthorization(for: .readWrite) { status in
             guard status == .authorized else {
-                self.logger.error("Not authorized to access the photo library. Abort.")
+                log.error("Not authorized to access the Photos library (status \(status.rawValue)); grant access in System Settings > Privacy & Security > Photos")
                 exit(2)
             }
-            if self.useLegacyExporter {
-                self.runLegacyExporter()
-            } else {
-                Task { await self.runExporter() }
+            Task.detached {
+                exit(await Self.runExport(log: log))
             }
         }
     }
 
-    private func runExporter() async {
+    private static func runExport(log: Log) async -> Int32 {
         do {
-            let config = try Config.load()
             let failures = try await ExportRunner().run(
-                config: config, reader: PhotoKitReader(), libraryPath: try PhotoKitReader.systemLibraryPath())
-            exit(failures.isEmpty ? 0 : 1)
+                config: try Config.load(), reader: PhotoKitReader(), libraryPath: try PhotoKitReader.systemLibraryPath())
+            return failures.isEmpty ? 0 : 1
         } catch {
-            logger.error("Export aborted: \(error)")
-            exit(1)
+            log.error("Export aborted: \(error)")
+            return 1
         }
     }
-
-    private func runLegacyExporter() {
-        logger.info("Running the legacy exporter")
-        let preferences: Preferences
-        do {
-            preferences = try PreferencesReader.readPreferencesFile()
-        } catch {
-            logger.error("Error reading preferences: \(error)")
-            exit(1)
-        }
-        executeAllPlans(preferences: preferences)
-        DispatchQueue.main.sync {
-            NSApp.terminate(self)
-        }
-    }
-
-    func executeAllPlans(preferences: Preferences) {
-        
-        let photosMetadataReader = PhotosMetadataReader()
-        photosMetadataReader.readMetadata(completion: {(photosMetadata: PhotosMetadata) in
-
-            photosMetadata.rootCollection.printYaml(indent: 0)
-
-            for plan in preferences.plans {
-                // separator for multiple export jobs
-                self.logger.info("")
-                self.logger.info("=====================================================================")
-                self.logger.info("")
-
-                if plan.enabled {
-                    self.logger.info("Start export using plan:\n\(plan.toYaml(indent: 10))")
-                    do {
-                        let photosExporter = try PhotosExporterFactory.createPhotosExporter(plan: plan)
-                        photosExporter.exportPhotos(photosMetadata: photosMetadata)
-                    } catch {
-                        print("Error exporting photos for plan: \(String(describing: plan.name)); error: \(error)")
-                    }
-                } else {
-                    self.logger.info("Ignore disabled plan: \(String(describing: plan.name))")
-                }
-            }
-        });
-    }
-    
-    func applicationWillTerminate(_ aNotification: Notification) {
-        
-    }
-    
 }
-
