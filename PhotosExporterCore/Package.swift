@@ -8,8 +8,11 @@ let package = Package(
     products: [
         .library(name: "PhotosExporterCore", targets: ["PhotosExporterCore"]),
     ],
+    dependencies: [
+        .package(url: "https://github.com/jpsim/Yams.git", from: "5.1.0"),
+    ],
     targets: [
-        .target(name: "PhotosExporterCore"),
+        .target(name: "PhotosExporterCore", dependencies: ["Yams"]),
         .testTarget(
             name: "PhotosExporterCoreTests",
             dependencies: ["PhotosExporterCore"]
