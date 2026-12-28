@@ -93,11 +93,18 @@ public struct PhotoKitReader: PhotoLibraryReader {
                     asset.originalURL = fileURL(of: resource)
                 }
             case .fullSizePhoto, .fullSizeVideo:
+                // nil → Current falls back to the original (same as an unedited asset)
                 asset.currentURL = fileURL(of: resource)
+                if asset.currentURL == nil {
+                    log.warn("Asset \(asset.id): edited version not on disk, Current uses the original")
+                }
             case .pairedVideo:
                 asset.originalLiveURL = fileURL(of: resource)
             case .fullSizePairedVideo:
                 asset.currentLiveURL = fileURL(of: resource)
+                if asset.currentLiveURL == nil {
+                    log.warn("Asset \(asset.id): edited live video not on disk, Current uses the original video")
+                }
             case .alternatePhoto:
                 // prefer the RAW over the JPEG when both were imported as original
                 if resource.uniformTypeIdentifier.contains("raw-image") {
